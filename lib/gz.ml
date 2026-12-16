@@ -148,9 +148,10 @@ let bytes_unsafe_set_uint32_be =
   if Sys.big_endian then fun buf off v -> bytes_unsafe_set_uint32 buf off v
   else fun buf off v -> bytes_unsafe_set_uint32 buf off (swap32 v)
 
-let string_unsafe_get_uint16_be =
-  if Sys.big_endian then fun buf off -> string_unsafe_get_uint16 buf off
-  else fun buf off -> swap16 (string_unsafe_get_uint16 buf off)
+let string_unsafe_get_uint16_le =
+  if Sys.big_endian then fun buf off ->
+    swap16 (string_unsafe_get_uint16 buf off)
+  else fun buf off -> string_unsafe_get_uint16 buf off
 
 let invalid_bounds off len =
   invalid_arg "Out of bounds (off: %d, len: %d)" off len
@@ -452,7 +453,9 @@ module Inf = struct
   let fextra k d =
     let rec go d =
       if i_rem d > 0 then
-        let len = unsafe_get_uint16_be d.i d.i_pos in
+        let len =
+          unsafe_get_uint8 d.i d.i_pos
+          lor (unsafe_get_uint8 d.i (d.i_pos + 1) lsl 8) in
         take_while len
           (fun v d -> k {d with fextra= Some v})
           {d with i_pos= d.i_pos + 2}
@@ -625,7 +628,7 @@ module Inf = struct
           else
             try
               let key = String.sub payload idx 2 in
-              let len = string_unsafe_get_uint16_be payload (idx + 2) in
+              let len = string_unsafe_get_uint16_le payload (idx + 2) in
               let res = String.sub payload (idx + 4) len in
               go ((key, res) :: acc) (idx + 4 + len)
             with _ -> List.rev acc in

@@ -1959,9 +1959,11 @@ let test_gzip_os v_os =
 
 let test_gzip_extra () =
   Alcotest.test_case "GZip with extra" `Quick @@ fun () ->
+  (* XLEN and the length of the subfield are least significant byte first.
+     Python's zlib accepts this input. *)
   let inputs =
     [
-      "\x1f\x8b\x08\x0c\x63\xcb\x5f\x5e\x00\x03"; "\x00\x0a"; "lx\x00\x06ubuntu"
+      "\x1f\x8b\x08\x0c\x63\xcb\x5f\x5e\x00\x03"; "\x0a\x00"; "lx\x06\x00ubuntu"
     ; "\x66\x6f\x6f\x2e\x74\x78"
     ; "\x74\x00\x4b\xcb\xcf\xe7\x02\x00\xa8\x65\x32\x7e\x04\x00\x00\x00"
     ] in
