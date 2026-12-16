@@ -200,6 +200,49 @@ let invalid_distance_code () =
     "invalid distance code" (Error `Invalid_distance_code)
     (Inf.Ns.inflate src dst)
 
+(* The code of code lengths is empty: its lengths are all 0. Read with it, the
+   1 bits that follow give lengths of 0, and no end of block. zlib says
+   "invalid code -- missing end-of-block". *)
+
+let empty_code_lengths_code () =
+  Alcotest.test_case "empty code of code lengths" `Quick @@ fun () ->
+  let src = bigstring_of_string ("\x05\x00\x00\x20" ^ String.make 40 '\xff') in
+  Alcotest.(check check_decode)
+    "empty code of code lengths" (Error `Invalid_dictionary)
+    (Inf.Ns.inflate src dst)
+
+(* A dynamic block with no distance code: an 'a', a length, then a distance
+   code, read with a 0 bit and with a 1 bit. zlib says "invalid distance code".
+   With an end of block in place of the length, it is valid: "aa". *)
+
+let empty_distance_code () =
+  Alcotest.test_case "empty distance code" `Quick @@ fun () ->
+  List.iter
+    (fun input ->
+      let src = bigstring_of_string input in
+      Alcotest.(check check_decode)
+        "empty distance code" (Error `Invalid_distance_code)
+        (Inf.Ns.inflate src dst))
+    [
+      "\x0d\xc0\x01\x09\x00\x00\x00\x80\xa0\xad\xfe\x3f\x51\x58"
+    ; "\x0d\xc0\x01\x09\x00\x00\x00\x80\xa0\xad\xfe\x3f\x51\x78"
+    ]
+
+let no_distance_code () =
+  Alcotest.test_case "no distance code" `Quick @@ fun () ->
+  let src =
+    bigstring_of_string
+      "\x0d\xc0\x01\x09\x00\x00\x00\x80\xa0\xad\xfe\x3f\x51\x10" in
+  let res = Inf.Ns.inflate src dst in
+  let expected = "aa" in
+  Alcotest.(check check_decode)
+    "no distance code"
+    (Ok (De.bigstring_length src, String.length expected))
+    res
+  ; Alcotest.(check string)
+      "aa" expected
+      (Bstr.sub_string dst ~off:0 ~len:(check_decode_o res))
+
 (* XXX(dinosaure): see [Inf.base_dist]'s comment about this behavior. *)
 
 let invalid_distance_too_far_back () =
@@ -1232,6 +1275,7 @@ let tests =
       ; too_many_length_or_distance_symbols (); invalid_distance_code ()
       ; invalid_distance_too_far_back (); invalid_flat_not_enough_output ()
       ; invalid_literal_not_enough_output (); invalid_copy_not_enough_output ()
+      ; empty_code_lengths_code (); empty_distance_code ()
       ] )
   ; ( "ns_valids"
     , [
@@ -1239,7 +1283,7 @@ let tests =
       ; window_end (); huffman_length_extra (); dynamic_and_fixed ()
       ; fixed_and_dynamic (); dynamic_and_dynamic (); flat_of_string ()
       ; flat_block (); flat (); max_flat (); fixed_and_flat ()
-      ; flat_and_fixed ()
+      ; flat_and_fixed (); no_distance_code ()
       ] )
   ; ( "ns_fuzz"
     , [

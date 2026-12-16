@@ -518,7 +518,12 @@ module Inf = struct
   type kind = CODES | LENS | DISTS
 
   let _link_flag = 1 lsl 20
-  let empty_table = [|1 lsl _max_bits (* len: 1, val: 0 *)|], 1, 1
+
+  (* The table of an empty code, whose lengths are all 0, is read with one bit,
+     as zlib does: both of its entries give [v]. *)
+  let empty_table v =
+    let v = (1 lsl _max_bits) lor v in
+    [|v; v|], 1, 1
 
   let huffman kind table off codes =
     let bl_count = Array.make 16 0 in
@@ -539,7 +544,10 @@ module Inf = struct
          done
        with Break -> ())
 
-      ; if !max == 0 then empty_table
+      ; if !max == 0 then
+          (* An empty distance code is valid where the block has only
+             literals: a distance code read from it is 30, which is invalid. *)
+          empty_table (if kind = DISTS then 30 else 0)
         else begin
           let left = ref 1 in
           for i = 1 to 15 do

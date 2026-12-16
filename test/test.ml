@@ -187,6 +187,52 @@ let invalid_distance_code () =
       "non-corrupted output" ""
       (Bstr.sub_string o ~off:0 ~len:(Bstr.length o - Inf.dst_rem decoder))
 
+(* The code of code lengths is empty: its lengths are all 0. Read with it, the
+   1 bits that follow give lengths of 0, and no end of block. zlib says
+   "invalid code -- missing end-of-block". *)
+
+let empty_code_lengths_code () =
+  Alcotest.test_case "empty code of code lengths" `Quick @@ fun () ->
+  let o = bigstring_create io_buffer_size in
+  let w = make_window ~bits:15 in
+  let input = "\x05\x00\x00\x20" ^ String.make 40 '\xff' in
+  let decoder = Inf.decoder (`String input) ~o ~w in
+  Alcotest.(check decode)
+    "empty code of code lengths" (Inf.decode decoder)
+    (`Malformed "Invalid dictionary")
+
+(* A dynamic block with no distance code: an 'a', a length, then a distance
+   code, read with a 0 bit and with a 1 bit. zlib says "invalid distance code".
+   With an end of block in place of the length, it is valid: "aa". *)
+
+let empty_distance_code () =
+  Alcotest.test_case "empty distance code" `Quick @@ fun () ->
+  List.iter
+    (fun input ->
+      let o = bigstring_create io_buffer_size in
+      let w = make_window ~bits:15 in
+      let decoder = Inf.decoder (`String input) ~o ~w in
+      Alcotest.(check decode)
+        "empty distance code" (Inf.decode decoder)
+        (`Malformed "Invalid distance code"))
+    [
+      "\x0d\xc0\x01\x09\x00\x00\x00\x80\xa0\xad\xfe\x3f\x51\x58"
+    ; "\x0d\xc0\x01\x09\x00\x00\x00\x80\xa0\xad\xfe\x3f\x51\x78"
+    ]
+
+let no_distance_code () =
+  Alcotest.test_case "no distance code" `Quick @@ fun () ->
+  let o = bigstring_create io_buffer_size in
+  let w = make_window ~bits:15 in
+  let decoder =
+    Inf.decoder
+      (`String "\x0d\xc0\x01\x09\x00\x00\x00\x80\xa0\xad\xfe\x3f\x51\x10") ~o ~w
+  in
+  Alcotest.(check decode) "no distance code" (Inf.decode decoder) `End
+  ; Alcotest.(check string)
+      "aa" "aa"
+      (Bstr.sub_string o ~off:0 ~len:(Bstr.length o - Inf.dst_rem decoder))
+
 (* XXX(dinosaure): see [Inf.base_dist]'s comment about this behavior. *)
 
 let invalid_distance_too_far_back () =
@@ -2120,6 +2166,7 @@ let () =
          ; invalid_codes (); invalid_lengths (); invalid_distances ()
          ; too_many_length_or_distance_symbols (); invalid_distance_code ()
          ; invalid_distance_too_far_back (); invalid_access ()
+         ; empty_code_lengths_code (); empty_distance_code ()
          ] )
      ; ( "valids"
        , [
@@ -2127,7 +2174,7 @@ let () =
          ; window_end (); huffman_length_extra (); dynamic_and_fixed ()
          ; fixed_and_dynamic (); dynamic_and_dynamic (); flat_of_string ()
          ; flat_block (); flat (); max_flat (); fixed_and_flat ()
-         ; flat_and_fixed ()
+         ; flat_and_fixed (); no_distance_code ()
          ] )
      ; ( "fuzz"
        , [
