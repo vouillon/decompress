@@ -1,3 +1,8 @@
+### Unreleased
+
+- Document that `De.Inf.src_rem` may not yet count, at the first `` `End ``,
+  the bytes that the decoder read past the end of the stream (@vouillon)
+
 ### v1.6.1 2026-09-30 Paris (France)
 
 - Re-introduce the support of 32 bit architecture (spotted by @kit-ty-kate,

@@ -1107,6 +1107,30 @@ let flat_and_fixed () =
   let res1 = unroll_inflate o decoder in
   Alcotest.(check string) "deadbeefaaaa" "\xde\xad\xbe\xefaaaa" res1
 
+(* The DEFLATE stream of Python's [gzip.compress(b"hello, world\n" * 22,
+   mtime=0)], then its 8-byte trailer. The decoder reads a byte of the trailer
+   ahead, and gives it back at the second [`End]: see [Inf.src_rem]. *)
+
+let src_rem_after_end () =
+  Alcotest.test_case "src_rem after the end" `Quick @@ fun () ->
+  let input =
+    "\xcb\x48\xcd\xc9\xc9\xd7\x51\x28\xcf\x2f\xca\x49\xe1\xca\x18\xe5\xa0\x72"
+    ^ "\x00\x7f\xea\x59\xb3\x1e\x01\x00\x00" in
+  let o = bigstring_create io_buffer_size in
+  let w = make_window ~bits:15 in
+  let decoder = Inf.decoder (`String input) ~o ~w in
+  Alcotest.(check decode) "end" (Inf.decode decoder) `End
+  ; Alcotest.(check string)
+      "output"
+      (String.concat "" (List.init 22 (fun _ -> "hello, world\n")))
+      (Bstr.sub_string o ~off:0 ~len:(Bstr.length o - Inf.dst_rem decoder))
+  ; let rec go src_rem =
+      match Inf.decode decoder with
+      | `End when Inf.src_rem decoder <> src_rem -> go (Inf.src_rem decoder)
+      | `End -> src_rem
+      | _ -> Alcotest.fail "Unexpected signal" in
+    Alcotest.(check int) "src_rem" 8 (go (Inf.src_rem decoder))
+
 let load_file ln path =
   let ic = open_in_bin path in
   let rs = Bytes.create ln in
@@ -2127,7 +2151,7 @@ let () =
          ; window_end (); huffman_length_extra (); dynamic_and_fixed ()
          ; fixed_and_dynamic (); dynamic_and_dynamic (); flat_of_string ()
          ; flat_block (); flat (); max_flat (); fixed_and_flat ()
-         ; flat_and_fixed ()
+         ; flat_and_fixed (); src_rem_after_end ()
          ] )
      ; ( "fuzz"
        , [

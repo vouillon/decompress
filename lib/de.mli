@@ -135,7 +135,18 @@ module Inf : sig
   (** [dst_rem d] is how many bytes it remains in given output buffer [o]. *)
 
   val src_rem : decoder -> int
-  (** [src_rem d] is how many bytes it remains in given input buffer. *)
+  (** [src_rem d] is how many bytes it remains in given input buffer.
+
+      The decoder can read a few bytes past the end of the DEFLATE stream. When
+      {!decode} first returns [`End], [src_rem d] may not count them yet: each
+      further call to {!decode} returns [`End] again and gives one of them back,
+      until none is left. To know how many bytes follow the stream in the input
+      buffer, call {!decode} until [src_rem d] stops changing.
+
+      This holds when the stream ends in the current input buffer. The decoder
+      can ask for more input than the stream needs, and when the stream ended in
+      an earlier buffer, [src_rem d] can count bytes before the start of the
+      current one. *)
 
   val flush : decoder -> unit
   (** [flush d] provides [d] with new output storage. *)
