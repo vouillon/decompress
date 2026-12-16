@@ -1988,6 +1988,50 @@ let test_gzip_extra () =
         (Some "ubuntu")
   | `Malformed err -> Alcotest.failf "Malformed GZip: %s" err
 
+let test_gzip_mtime () =
+  Alcotest.test_case "GZip mtime" `Quick @@ fun () ->
+  let gzip ~hcrc =
+    let buf = Buffer.create 16 in
+    let q = Queue.create 4096 in
+    let w = Lz77.make_window ~bits:15 in
+    let rec go encoder =
+      match Gz.Def.encode encoder with
+      | `Await _ -> Alcotest.failf "Unexpected `Await signal"
+      | `Flush encoder -> go encoder
+      | `End _ -> Buffer.contents buf in
+    go
+      (Gz.Def.encoder (`String "hello, world\n") (`Buffer buf) ~hcrc
+         ~mtime:0x01020304l Gz.Unix ~q ~w ~level:4) in
+  let gunzip input =
+    let o = bigstring_create io_buffer_size in
+    let buf = Buffer.create 16 in
+    let output decoder =
+      let len = bigstring_length o - Gz.Inf.dst_rem decoder in
+      Buffer.add_string buf (Bstr.sub_string o ~off:0 ~len) in
+    let rec go decoder =
+      match Gz.Inf.decode decoder with
+      | `Await _ -> Error "Unexpected `Await signal"
+      | `Flush decoder ->
+        output decoder
+        ; go (Gz.Inf.flush decoder)
+      | `End decoder ->
+        output decoder
+        ; Ok (Buffer.contents buf)
+      | `Malformed err -> Error err in
+    go (Gz.Inf.decoder (`String input) ~o) in
+  (* MTIME is least significant byte first, as Python's
+     [gzip.compress(b"hello, world\n", mtime=0x01020304)] writes it. *)
+  Alcotest.(check str)
+    "header" "\x1f\x8b\x08\x00\x04\x03\x02\x01\x00\x03"
+    (String.sub (gzip ~hcrc:false) 0 10)
+  ; (* The header CRC covers MTIME as it is written. *)
+    let input = gzip ~hcrc:true in
+    Alcotest.(check str)
+      "header with FHCRC" "\x1f\x8b\x08\x02\x04\x03\x02\x01\x00\x03"
+      (String.sub input 0 10)
+    ; Alcotest.(check (result string string))
+        "decode with FHCRC" (Ok "hello, world\n") (gunzip input)
+
 let test_gzip_huge () =
   Alcotest.test_case "GZip with huge file" `Slow @@ fun () ->
   let zero =
@@ -2176,7 +2220,7 @@ let () =
          ; test_corpus_with_gzip "progc"; test_corpus_with_gzip "progl"
          ; test_corpus_with_gzip "progp"; test_corpus_with_gzip "trans"
          ; test_with_camlzip (); test_gzip_hcrc (); test_invalid_hcrc ()
-         ; test_gzip_extra ()
+         ; test_gzip_extra (); test_gzip_mtime ()
          ] )
      ; ( "gzip with os"
        , [

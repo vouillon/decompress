@@ -132,10 +132,6 @@ let unsafe_get_uint32_le =
   if Sys.big_endian then fun buf off -> swap32 (unsafe_get_uint32 buf off)
   else fun buf off -> unsafe_get_uint32 buf off
 
-let unsafe_set_uint32_be =
-  if Sys.big_endian then fun buf off v -> unsafe_set_uint32 buf off v
-  else fun buf off v -> unsafe_set_uint32 buf off (swap32 v)
-
 let unsafe_set_uint32_le =
   if Sys.big_endian then fun buf off v -> unsafe_set_uint32 buf off (swap32 v)
   else fun buf off v -> unsafe_set_uint32 buf off v
@@ -143,6 +139,11 @@ let unsafe_set_uint32_le =
 let bytes_unsafe_set_uint16_be =
   if Sys.big_endian then fun buf off v -> bytes_unsafe_set_uint16 buf off v
   else fun buf off v -> bytes_unsafe_set_uint16 buf off (swap16 v)
+
+let bytes_unsafe_set_uint32_le =
+  if Sys.big_endian then fun buf off v ->
+    bytes_unsafe_set_uint32 buf off (swap32 v)
+  else fun buf off v -> bytes_unsafe_set_uint32 buf off v
 
 let bytes_unsafe_set_uint32_be =
   if Sys.big_endian then fun buf off v -> bytes_unsafe_set_uint32 buf off v
@@ -751,7 +752,7 @@ module Def = struct
     bytes_unsafe_set_uint16_be hdr 0 0x1f8b
     ; bytes_unsafe_set_uint8 hdr 2 8
     ; bytes_unsafe_set_uint8 hdr 3 e.flg
-    ; bytes_unsafe_set_uint32_be hdr 4 e.mtime
+    ; bytes_unsafe_set_uint32_le hdr 4 e.mtime
     ; bytes_unsafe_set_uint8 hdr 8 e.xfl
     ; bytes_unsafe_set_uint8 hdr 9 e.os
     ; let res = Buffer.create 16 in
@@ -798,7 +799,7 @@ module Def = struct
         unsafe_set_uint16_be e.o e.o_pos 0x1f8b
         ; unsafe_set_uint8 e.o (e.o_pos + 2) 8
         ; unsafe_set_uint8 e.o (e.o_pos + 3) e.flg
-        ; unsafe_set_uint32_be e.o (e.o_pos + 4) e.mtime
+        ; unsafe_set_uint32_le e.o (e.o_pos + 4) e.mtime
         ; unsafe_set_uint8 e.o (e.o_pos + 8) e.xfl
         ; unsafe_set_uint8 e.o (e.o_pos + 9) e.os
 
