@@ -163,17 +163,67 @@ let invalid_distances () =
   Alcotest.(check decode)
     "invalid distances" (Inf.decode decoder) (`Malformed "Invalid dictionary")
 
+(* Dynamic blocks that give "ab", with 286 and 287 literal/length codes, and
+   with 30 and 31 distance codes. RFC 1951 has 286 literal/length codes and 30
+   distance codes, and zlib says "too many length or distance symbols" for
+   more. *)
+
+let hlit_286 =
+  "\xed\xe0\x01\x04\x00\x00\x08\x00\x20"
+  ^ String.make 12 '\000'
+  ^ "\xf8\xff\xff\x7f"
+  ^ String.make 18 '\000'
+  ^ "\x03\x00\x00\xc0\x01\x1e"
+
+let hlit_287 =
+  "\xf5\xe0\x01\x04\x00\x00\x08\x00\x20"
+  ^ String.make 12 '\000'
+  ^ "\xf8\xff\xff\x7f"
+  ^ String.make 18 '\000'
+  ^ "\x03\x00\x00\xc0\x02\x3c"
+
+let hdist_30 =
+  "\x05\xfd\x01\x04\x00\x00\x08\x00\x20"
+  ^ String.make 12 '\000'
+  ^ "\xf8\xff\xff\x7f"
+  ^ String.make 17 '\000'
+  ^ "\x80\x0f\x00\x00\x00\x02\x7c"
+
+let hdist_31 =
+  "\x05\xfe\x01\x04\x00\x00\x08\x00\x20"
+  ^ String.make 12 '\000'
+  ^ "\xf8\xff\xff\x7f"
+  ^ String.make 17 '\000'
+  ^ "\x80\x0f\x00\x00\x00\x04\xf8"
+
 let too_many_length_or_distance_symbols () =
   Alcotest.test_case "too many length of distance symbols" `Quick @@ fun () ->
-  let o = bigstring_create io_buffer_size in
-  let w = make_window ~bits:15 in
-  let decoder = Inf.decoder (`String "\xfc\x00\x00") ~o ~w in
-  Alcotest.(check decode)
-    "too many length of distance symbols" (Inf.decode decoder)
-    (`Malformed "Unexpected end of input")
-
-(* XXX(dinosaure): error is not conform to what we expect (best will be [Invalid
-   dictionary]), TODO! *)
+  let inflate input =
+    let o = bigstring_create io_buffer_size in
+    let w = make_window ~bits:15 in
+    let decoder = Inf.decoder (`String input) ~o ~w in
+    match Inf.decode decoder with
+    | `End ->
+      `Ok (Bstr.sub_string o ~off:0 ~len:(Bstr.length o - Inf.dst_rem decoder))
+    | `Await -> `Await
+    | `Flush -> `Flush
+    | `Malformed err -> `Malformed err in
+  let res =
+    Alcotest.testable
+      (fun ppf -> function
+        | `Ok str -> Fmt.pf ppf "(`Ok %S)" str
+        | `Await -> Fmt.string ppf "`Await"
+        | `Flush -> Fmt.string ppf "`Flush"
+        | `Malformed err -> Fmt.pf ppf "(`Malformed %s)" err)
+      ( = ) in
+  Alcotest.(check res)
+    "HLIT = 288" (inflate "\xfc\x00\x00") (`Malformed "Invalid dictionary")
+  ; Alcotest.(check res)
+      "HLIT = 287" (inflate hlit_287) (`Malformed "Invalid dictionary")
+  ; Alcotest.(check res)
+      "HDIST = 31" (inflate hdist_31) (`Malformed "Invalid dictionary")
+  ; Alcotest.(check res) "HLIT = 286" (inflate hlit_286) (`Ok "ab")
+  ; Alcotest.(check res) "HDIST = 30" (inflate hdist_30) (`Ok "ab")
 
 let invalid_distance_code () =
   Alcotest.test_case "invalid distance code" `Quick @@ fun () ->

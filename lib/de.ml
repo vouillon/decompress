@@ -1418,7 +1418,9 @@ module Inf = struct
             else (
               t_need d (((hclen * 3) - d.bits) // 8)
               ; t_fill table d) in
-          k d in
+          (* RFC 1951 has 286 literal/length codes and 30 distance codes. *)
+          if hlit > 286 || hdist > 30 then err_invalid_dictionary d else k d
+    in
     let required = (14 - d.bits) // 8 in
     d.s <- Dynamic_header
     ; t_need d required
@@ -1790,7 +1792,8 @@ module Inf = struct
       ; let hlit = pop_bits d 5 + 257 in
         let hdist = pop_bits d 5 + 1 in
         let hclen = pop_bits d 4 + 4 in
-        table d hlit hdist hclen
+        if hlit > 286 || hdist > 30 then err_invalid_dictionary ()
+        else table d hlit hdist hclen
 
     let rec decode d =
       _fill_bits d 3

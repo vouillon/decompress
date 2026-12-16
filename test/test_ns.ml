@@ -183,15 +183,53 @@ let invalid_distances () =
   Alcotest.(check check_decode)
     "invalid distances" (Error `Invalid_dictionary) (Inf.Ns.inflate src dst)
 
+(* See [too_many_length_or_distance_symbols] in test.ml. *)
+
+let hlit_286 =
+  "\xed\xe0\x01\x04\x00\x00\x08\x00\x20"
+  ^ String.make 12 '\000'
+  ^ "\xf8\xff\xff\x7f"
+  ^ String.make 18 '\000'
+  ^ "\x03\x00\x00\xc0\x01\x1e"
+
+let hlit_287 =
+  "\xf5\xe0\x01\x04\x00\x00\x08\x00\x20"
+  ^ String.make 12 '\000'
+  ^ "\xf8\xff\xff\x7f"
+  ^ String.make 18 '\000'
+  ^ "\x03\x00\x00\xc0\x02\x3c"
+
+let hdist_30 =
+  "\x05\xfd\x01\x04\x00\x00\x08\x00\x20"
+  ^ String.make 12 '\000'
+  ^ "\xf8\xff\xff\x7f"
+  ^ String.make 17 '\000'
+  ^ "\x80\x0f\x00\x00\x00\x02\x7c"
+
+let hdist_31 =
+  "\x05\xfe\x01\x04\x00\x00\x08\x00\x20"
+  ^ String.make 12 '\000'
+  ^ "\xf8\xff\xff\x7f"
+  ^ String.make 17 '\000'
+  ^ "\x80\x0f\x00\x00\x00\x04\xf8"
+
 let too_many_length_or_distance_symbols () =
   Alcotest.test_case "too many length of distance symbols" `Quick @@ fun () ->
-  let src = bigstring_of_string "\xfc\x00\x00" in
+  let inflate input = Inf.Ns.inflate (bigstring_of_string input) dst in
   Alcotest.(check check_decode)
-    "too many length of distance symbols" (Error `Unexpected_end_of_input)
-    (Inf.Ns.inflate src dst)
-
-(* XXX(dinosaure): error is not conform to what we expect (best will be [Invalid
-   dictionary]), TODO! *)
+    "HLIT = 288" (Error `Invalid_dictionary) (inflate "\xfc\x00\x00")
+  ; Alcotest.(check check_decode)
+      "HLIT = 287" (Error `Invalid_dictionary) (inflate hlit_287)
+  ; Alcotest.(check check_decode)
+      "HDIST = 31" (Error `Invalid_dictionary) (inflate hdist_31)
+  ; Alcotest.(check check_decode)
+      "HLIT = 286"
+      (Ok (String.length hlit_286, 2))
+      (inflate hlit_286)
+  ; Alcotest.(check check_decode)
+      "HDIST = 30"
+      (Ok (String.length hdist_30, 2))
+      (inflate hdist_30)
 
 let invalid_distance_code () =
   Alcotest.test_case "invalid distance code" `Quick @@ fun () ->
