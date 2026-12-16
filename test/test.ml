@@ -1988,6 +1988,88 @@ let test_gzip_extra () =
         (Some "ubuntu")
   | `Malformed err -> Alcotest.failf "Malformed GZip: %s" err
 
+(* With a [`Channel] source, the decoders read 65536 bytes at a time, so a
+   larger input is refilled while it inflates. *)
+let test_channel_refill () =
+  Alcotest.test_case "channel source larger than a read" `Quick @@ fun () ->
+  let input = random 200_000 in
+  let q = Queue.create 4096 in
+  let w = Lz77.make_window ~bits:15 in
+  let gz =
+    let buf = Buffer.create 0x1000 in
+    let rec go encoder =
+      match Gz.Def.encode encoder with
+      | `Await _ -> Alcotest.failf "Unexpected `Await signal"
+      | `Flush encoder -> go encoder
+      | `End _ -> Buffer.contents buf in
+    go
+      (Gz.Def.encoder (`String input) (`Buffer buf) ~mtime:0l Gz.Unix ~q ~w
+         ~level:4) in
+  let zl =
+    let buf = Buffer.create 0x1000 in
+    let rec go encoder =
+      match Zl.Def.encode encoder with
+      | `Await _ -> Alcotest.failf "Unexpected `Await signal"
+      | `Flush encoder -> go encoder
+      | `End _ -> Buffer.contents buf in
+    go (Zl.Def.encoder (`String input) (`Buffer buf) ~q ~w ~level:4) in
+  let o = bigstring_create io_buffer_size in
+  let buf = Buffer.create 0x1000 in
+  let output dst_rem =
+    let len = bigstring_length o - dst_rem in
+    Buffer.add_string buf (Bstr.sub_string o ~off:0 ~len) in
+  let gunzip ic =
+    let rec go decoder =
+      match Gz.Inf.decode decoder with
+      | `Await _ -> Error "Unexpected `Await signal"
+      | `Flush decoder ->
+        output (Gz.Inf.dst_rem decoder)
+        ; go (Gz.Inf.flush decoder)
+      | `End decoder ->
+        output (Gz.Inf.dst_rem decoder)
+        ; Ok (Buffer.contents buf)
+      | `Malformed err -> Error err in
+    go (Gz.Inf.decoder (`Channel ic) ~o) in
+  let inflate ic =
+    let rec go decoder =
+      match Zl.Inf.decode decoder with
+      | `Await _ -> Error "Unexpected `Await signal"
+      | `Flush decoder ->
+        output (Zl.Inf.dst_rem decoder)
+        ; go (Zl.Inf.flush decoder)
+      | `End decoder ->
+        output (Zl.Inf.dst_rem decoder)
+        ; Ok (Buffer.contents buf)
+      | `Malformed err -> Error err in
+    go
+      (Zl.Inf.decoder (`Channel ic) ~o ~allocate:(fun bits ->
+           De.make_window ~bits)) in
+  let check name decode contents expected =
+    let filename = Filename.temp_file "decompress" ".bin" in
+    let oc = open_out_bin filename in
+    output_string oc contents
+    ; close_out oc
+    ; Buffer.clear buf
+    ; let ic = open_in_bin filename in
+      let res = decode ic in
+      close_in ic
+      ; Sys.remove filename
+      ; let res =
+          match res with
+          | Ok res when res = input -> Ok "the input"
+          | Ok res -> Ok (Fmt.str "%d other bytes" (String.length res))
+          | Error _ as err -> err in
+        Alcotest.(check (result string string)) name expected res in
+  Alcotest.(check bool) "larger than a read" true (String.length gz > 65536)
+  ; check "gzip" gunzip gz (Ok "the input")
+  ; check "zlib" inflate zl (Ok "the input")
+  ; check "truncated gzip" gunzip
+      (String.sub gz 0 (String.length gz - 4))
+      (Error "Unexpected end of input")
+  ; check "truncated zlib" inflate
+      (String.sub zl 0 (String.length zl - 2))
+      (Error "Unexpected end of input")
+
 let test_gzip_huge () =
   Alcotest.test_case "GZip with huge file" `Slow @@ fun () ->
   let zero =
@@ -2176,7 +2258,7 @@ let () =
          ; test_corpus_with_gzip "progc"; test_corpus_with_gzip "progl"
          ; test_corpus_with_gzip "progp"; test_corpus_with_gzip "trans"
          ; test_with_camlzip (); test_gzip_hcrc (); test_invalid_hcrc ()
-         ; test_gzip_extra ()
+         ; test_gzip_extra (); test_channel_refill ()
          ] )
      ; ( "gzip with os"
        , [

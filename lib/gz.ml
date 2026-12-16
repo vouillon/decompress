@@ -310,7 +310,8 @@ module Inf = struct
       ; k (eoi d)
     | Dd {state; _}, `Channel ic ->
       let res = input_bigstring ic d.i 0 (bigstring_length d.i) in
-      De.Inf.src state d.i 0 res ; k d
+      De.Inf.src state d.i 0 res
+      ; if res == 0 then k (eoi d) else k {d with i_pos= 0; i_len= res - 1}
     | (Dd _ | Hd _), `Manual -> `Await {d with k}
     | Hd _, `String _ -> k (eoi d)
     | Hd _, `Channel ic ->
