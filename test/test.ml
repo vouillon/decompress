@@ -1920,6 +1920,71 @@ let test_invalid_hcrc () =
   | `Flush _ | `Await _ | `End _ ->
     Alcotest.failf "Invalid signal (`Await | `Flush | `End)"
 
+(* RFC 1952: "The CRC16 consists of the two least significant bytes of the
+   CRC32 for all bytes of the gzip header up to and not including the CRC16."
+   The expected values come from Python's zlib. *)
+let test_gzip_hcrc_rfc1952 () =
+  Alcotest.test_case "header crc as RFC 1952 says" `Quick @@ fun () ->
+  let gunzip input =
+    let o = bigstring_create io_buffer_size in
+    let buf = Buffer.create 16 in
+    let output decoder =
+      let len = bigstring_length o - Gz.Inf.dst_rem decoder in
+      Buffer.add_string buf (Bstr.sub_string o ~off:0 ~len) in
+    let rec go decoder =
+      match Gz.Inf.decode decoder with
+      | `Await _ -> Alcotest.failf "Unexpected `Await signal"
+      | `Flush decoder ->
+        output decoder
+        ; go (Gz.Inf.flush decoder)
+      | `End decoder ->
+        output decoder
+        ; Ok (Buffer.contents buf)
+      | `Malformed err -> Error err in
+    go (Gz.Inf.decoder (`String input) ~o) in
+  let gzip ?filename ?comment input =
+    let buf = Buffer.create 16 in
+    let q = Queue.create 4096 in
+    let w = Lz77.make_window ~bits:15 in
+    let rec go encoder =
+      match Gz.Def.encode encoder with
+      | `Await _ -> Alcotest.failf "Unexpected `Await signal"
+      | `Flush encoder -> go encoder
+      | `End _ -> Buffer.contents buf in
+    go
+      (Gz.Def.encoder (`String input) (`Buffer buf) ?filename ?comment
+         ~hcrc:true ~mtime:0l Gz.Unix ~q ~w ~level:4) in
+  (* "hello, world\n", deflated, then its CRC-32 and its length *)
+  let body =
+    "\xcb\x48\xcd\xc9\xc9\xd7\x51\x28\xcf\x2f\xca\x49\xe1\x02\x00\x53\x74\x24"
+    ^ "\xf4\x0d\x00\x00\x00" in
+  let header = "\x1f\x8b\x08\x02\x00\x00\x00\x00\x00\x03" in
+  let with_names =
+    "\x1f\x8b\x08\x1a\x00\x00\x00\x00\x00\x03a.txt\x00comment\x00" in
+  (* FEXTRA, whose length 0x0101 reads the same in either byte order *)
+  let with_extra =
+    "\x1f\x8b\x08\x1e\x00\x00\x00\x00\x00\x03\x01\x01AB\xfd\x00"
+    ^ String.init 253 Char.chr
+    ^ "a.txt\x00comment\x00" in
+  Alcotest.(check (result string string))
+    "decode" (Ok "hello, world\n")
+    (gunzip (header ^ "\xa7\x77" ^ body))
+  ; Alcotest.(check (result string string))
+      "decode with FNAME and FCOMMENT" (Ok "hello, world\n")
+      (gunzip (with_names ^ "\x31\xcc" ^ body))
+  ; Alcotest.(check (result string string))
+      "decode with FEXTRA" (Ok "hello, world\n")
+      (gunzip (with_extra ^ "\x85\x6f" ^ body))
+  ; Alcotest.(check str)
+      "encode" (header ^ "\xa7\x77")
+      (String.sub (gzip "hello, world\n") 0 12)
+  ; Alcotest.(check str)
+      "encode with FNAME and FCOMMENT" (with_names ^ "\x31\xcc")
+      (String.sub
+         (gzip ~filename:"a.txt" ~comment:"comment" "hello, world\n")
+         0
+         (String.length with_names + 2))
+
 let os = Alcotest.testable Gz.pp_os Gz.equal_os
 
 let test_gzip_os v_os =
@@ -2176,7 +2241,7 @@ let () =
          ; test_corpus_with_gzip "progc"; test_corpus_with_gzip "progl"
          ; test_corpus_with_gzip "progp"; test_corpus_with_gzip "trans"
          ; test_with_camlzip (); test_gzip_hcrc (); test_invalid_hcrc ()
-         ; test_gzip_extra ()
+         ; test_gzip_hcrc_rfc1952 (); test_gzip_extra ()
          ] )
      ; ( "gzip with os"
        , [

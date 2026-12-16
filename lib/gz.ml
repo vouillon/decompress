@@ -124,6 +124,14 @@ let unsafe_set_uint16_be =
   if Sys.big_endian then fun buf off v -> unsafe_set_uint16 buf off v
   else fun buf off v -> unsafe_set_uint16 buf off (swap16 v)
 
+let unsafe_get_uint16_le =
+  if Sys.big_endian then fun buf off -> swap16 (unsafe_get_uint16 buf off)
+  else fun buf off -> unsafe_get_uint16 buf off
+
+let unsafe_set_uint16_le =
+  if Sys.big_endian then fun buf off v -> unsafe_set_uint16 buf off (swap16 v)
+  else fun buf off v -> unsafe_set_uint16 buf off v
+
 let unsafe_get_uint32_be =
   if Sys.big_endian then fun buf off -> unsafe_get_uint32 buf off
   else fun buf off -> swap32 (unsafe_get_uint32 buf off)
@@ -408,6 +416,14 @@ module Inf = struct
     ; let res = Buffer.create 16 in
       Buffer.add_string res (Bytes.unsafe_to_string hdr)
       ; option_iter
+          (fun fextra ->
+            (* XLEN, in the byte order that [fextra] reads it *)
+            let xlen = String.length fextra in
+            Buffer.add_char res (Char.unsafe_chr (xlen lsr 8))
+            ; Buffer.add_char res (Char.unsafe_chr (xlen land 0xff))
+            ; Buffer.add_string res fextra)
+          d.fextra
+      ; option_iter
           (fun fname ->
             Buffer.add_string res fname
             ; Buffer.add_char res '\000')
@@ -426,13 +442,8 @@ module Inf = struct
         let crc32 = Checkseum.Crc32.default in
         let crc32 =
           Checkseum.Crc32.digest_string hdr 0 (String.length hdr) crc32 in
-        let crc16_0 =
-          Int32.(
-            to_int
-              (shift_right_logical
-                 (logand (Optint.to_int32 crc32) 0xFFFF0000l)
-                 16)) in
-        let crc16_1 = unsafe_get_uint16_be d.i d.i_pos in
+        let crc16_0 = Int32.(to_int (logand (Optint.to_int32 crc32) 0xFFFFl)) in
+        let crc16_1 = unsafe_get_uint16_le d.i d.i_pos in
         if crc16_0 != crc16_1 then err_invalid_header_crc d
         else k {d with i_pos= d.i_pos + 2}
       else if i_rem d = 0 then refill go d
@@ -781,12 +792,8 @@ module Def = struct
         let crc32 =
           Checkseum.Crc32.digest_string hdr 0 (String.length hdr) crc32 in
         let crc16 =
-          Int32.(
-            to_int
-              (shift_right_logical
-                 (logand (Optint.to_unsigned_int32 crc32) 0xFFFF0000l)
-                 16)) in
-        unsafe_set_uint16_be e.o e.o_pos crc16
+          Int32.(to_int (logand (Optint.to_unsigned_int32 crc32) 0xFFFFl)) in
+        unsafe_set_uint16_le e.o e.o_pos crc16
         ; kfinal {e with o_pos= e.o_pos + 2})
       else flush go e in
     if e.flg land 0b10 != 0 then go e else kfinal e
