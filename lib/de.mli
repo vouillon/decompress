@@ -154,7 +154,8 @@ module Inf : sig
       | `Invalid_dictionary
       | `Invalid_complement_of_length
       | `Invalid_distance
-      | `Invalid_distance_code ]
+      | `Invalid_distance_code
+      | `Invalid_literal_length_code ]
     (** The type for inflation errors. *)
 
     val pp_error : Format.formatter -> error -> unit

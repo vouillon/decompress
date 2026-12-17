@@ -217,6 +217,62 @@ let invalid_distance_too_far_back () =
     "invalid distance too far back" (Inf.decode decoder)
     (`Malformed "Invalid distance")
 
+(* RFC 1951 defines no literal/length code 286 or 287: a fixed block with an
+   'a', then 286 or 287 and a distance; and a code of one code of length 1,
+   then its unused code. The first gave "aaaa", the second zeros without end.
+   zlib says "invalid literal/length code". *)
+
+let invalid_literal_length_code () =
+  Alcotest.test_case "invalid literal/length code" `Quick @@ fun () ->
+  List.iter
+    (fun input ->
+      let o = bigstring_create io_buffer_size in
+      let w = make_window ~bits:15 in
+      let decoder = Inf.decoder (`String input) ~o ~w in
+      Alcotest.(check decode)
+        "invalid literal/length code" (Inf.decode decoder)
+        (`Malformed "Invalid literal/length code"))
+    [
+      "\x4b\x1c\x03\x00"; "\x4b\x1c\x07\x00"
+    ; "\x05\xc0\x01\x05\x00\x00\x00\x00\xa0\xff\xaf\x13"
+    ]
+
+(* A distance code of one code of length 1: an 'a', a length, then the unused
+   distance code. It gave "aaaa". zlib says "invalid distance code". *)
+
+let incomplete_distance_code () =
+  Alcotest.test_case "incomplete distance code" `Quick @@ fun () ->
+  let o = bigstring_create io_buffer_size in
+  let w = make_window ~bits:15 in
+  let decoder =
+    Inf.decoder
+      (`String "\x0d\xc0\x01\x01\x00\x00\x00\x80\x90\xad\xfe\x9f\x28\x0e") ~o ~w
+  in
+  Alcotest.(check decode)
+    "incomplete distance code" (Inf.decode decoder)
+    (`Malformed "Invalid distance code")
+
+(* The valid inputs next to the ones above: the length code 285, and the codes
+   of length 1 read with their used code. *)
+
+let last_and_incomplete_codes () =
+  Alcotest.test_case "last and incomplete codes" `Quick @@ fun () ->
+  List.iter
+    (fun (input, expected) ->
+      let o = bigstring_create io_buffer_size in
+      let w = make_window ~bits:15 in
+      let decoder = Inf.decoder (`String input) ~o ~w in
+      Alcotest.(check decode)
+        "last and incomplete codes" (Inf.decode decoder) `End
+      ; Alcotest.(check string)
+          "output" expected
+          (Bstr.sub_string o ~off:0 ~len:(Bstr.length o - Inf.dst_rem decoder)))
+    [
+      "\x4b\x1c\x05\x00", String.make 259 'a'
+    ; "\x05\xc0\x01\x05\x00\x00\x00\x00\xa0\xff\xaf\x03", ""
+    ; "\x0d\xc0\x01\x01\x00\x00\x00\x80\x90\xad\xfe\x9f\x28\x16", "aaaa"
+    ]
+
 let fixed () =
   Alcotest.test_case "fixed" `Quick @@ fun () ->
   let o = bigstring_create io_buffer_size in
@@ -2137,7 +2193,8 @@ let () =
          ; invalid_codes (); invalid_lengths (); invalid_distances ()
          ; too_many_length_or_distance_symbols (); invalid_distance_code ()
          ; invalid_distance_too_far_back (); invalid_access ()
-         ; truncated_header ()
+         ; truncated_header (); invalid_literal_length_code ()
+         ; incomplete_distance_code ()
          ] )
      ; ( "valids"
        , [
@@ -2145,7 +2202,7 @@ let () =
          ; window_end (); huffman_length_extra (); dynamic_and_fixed ()
          ; fixed_and_dynamic (); dynamic_and_dynamic (); flat_of_string ()
          ; flat_block (); flat (); max_flat (); fixed_and_flat ()
-         ; flat_and_fixed ()
+         ; flat_and_fixed (); last_and_incomplete_codes ()
          ] )
      ; ( "fuzz"
        , [

@@ -634,6 +634,11 @@ module Inf = struct
                                     _link_flag lor (!curr lsl 15) lor !next
                             end
                     done
+                    ; (* An incomplete code has one code, 0, of length 1. Its
+                         unused code, 1, gives an invalid symbol, as in zlib. *)
+                      if !left > 0 then
+                        tbl.(1) <-
+                          ((1 lsl 15) lor if kind = DISTS then 30 else 286)
                     ; tbl, !root, !max
         end
 
@@ -728,6 +733,11 @@ module Inf = struct
     eoi d
     ; d.k <- final
     ; malformedf "Invalid distance code"
+
+  let err_invalid_literal_length_code d =
+    eoi d
+    ; d.k <- final
+    ; malformedf "Invalid literal/length code"
 
   (* remaining bytes to read [d.i]. *)
   let i_rem d = d.i_len - d.i_pos + 1 [@@inline]
@@ -973,6 +983,7 @@ module Inf = struct
             else (
               d.s <- Header
               ; K)
+          else if value > 285 then err_invalid_literal_length_code d
           else (
             d.l <- value - 257
             ; d.jump <- Extra_length
@@ -1054,6 +1065,7 @@ module Inf = struct
     let exception End in
     let exception Invalid_distance in
     let exception Invalid_distance_code in
+    let exception Invalid_literal_length_code in
     let hold = ref (Nativeint.of_int d.hold) in
     let bits = ref d.bits in
     let jump = ref jump in
@@ -1112,6 +1124,7 @@ module Inf = struct
                 ; WInf.add d.w value
                 ; incr o_pos (* ; jump := Length *))
               else if value == 256 then raise_notrace End
+              else if value > 285 then raise_notrace Invalid_literal_length_code
               else (
                 jump := Extra_length
                 ; d.l <- value - 257)
@@ -1258,6 +1271,7 @@ module Inf = struct
           ; K)
     | Invalid_distance -> err_invalid_distance d
     | Invalid_distance_code -> err_invalid_distance_code d
+    | Invalid_literal_length_code -> err_invalid_literal_length_code d
 
   let fixed d =
     let lit, dist = fixed_lit, fixed_dist in
@@ -1551,7 +1565,8 @@ module Inf = struct
       | `Invalid_dictionary
       | `Invalid_complement_of_length
       | `Invalid_distance
-      | `Invalid_distance_code ]
+      | `Invalid_distance_code
+      | `Invalid_literal_length_code ]
 
     let pp_error ppf e =
       let s =
@@ -1562,7 +1577,8 @@ module Inf = struct
         | `Invalid_dictionary -> "Invalid dictionary"
         | `Invalid_complement_of_length -> "Invalid complement of length"
         | `Invalid_distance -> "Invalid distance"
-        | `Invalid_distance_code -> "Invalid distance code" in
+        | `Invalid_distance_code -> "Invalid distance code"
+        | `Invalid_literal_length_code -> "Invalid literal/length code" in
       Format.fprintf ppf "%s" s
 
     exception Malformed of error
@@ -1581,6 +1597,9 @@ module Inf = struct
 
     let err_invalid_distance () = raise (Malformed `Invalid_distance)
     let err_invalid_distance_code () = raise (Malformed `Invalid_distance_code)
+
+    let err_invalid_literal_length_code () =
+      raise (Malformed `Invalid_literal_length_code)
 
     (* remaining bytes to read [d.i]. *)
     let i_rem d = d.i_len - d.i_pos [@@inline]
@@ -1662,6 +1681,7 @@ module Inf = struct
     exception End
     exception Invalid_distance
     exception Invalid_distance_code
+    exception Invalid_literal_length_code
 
     let inflate lit dist d =
       try
@@ -1678,6 +1698,7 @@ module Inf = struct
                 ; d.o_pos <- d.o_pos + 1
                 ; inflate_loop ())
               else if value == 256 then raise_notrace End
+              else if value > 285 then raise_notrace Invalid_literal_length_code
               else
                 let l = value - 257 in
                 let len = _extra_lbits.(l) in
@@ -1709,6 +1730,7 @@ module Inf = struct
       | End -> ()
       | Invalid_distance -> err_invalid_distance ()
       | Invalid_distance_code -> err_invalid_distance_code ()
+      | Invalid_literal_length_code -> err_invalid_literal_length_code ()
 
     let fixed d = inflate fixed_lit fixed_dist d
 

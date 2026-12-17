@@ -251,6 +251,58 @@ let invalid_copy_not_enough_output () =
     "invalid distance too far back" (Error `Unexpected_end_of_output)
     (Inf.Ns.inflate src dst)
 
+(* RFC 1951 defines no literal/length code 286 or 287: a fixed block with an
+   'a', then 286 or 287 and a distance; and a code of one code of length 1,
+   then its unused code. The first gave "aaaa", the second zeros up to the end
+   of the output. zlib says "invalid literal/length code". *)
+
+let invalid_literal_length_code () =
+  Alcotest.test_case "invalid literal/length code" `Quick @@ fun () ->
+  List.iter
+    (fun input ->
+      let src = bigstring_of_string input in
+      Alcotest.(check check_decode)
+        "invalid literal/length code" (Error `Invalid_literal_length_code)
+        (Inf.Ns.inflate src dst))
+    [
+      "\x4b\x1c\x03\x00"; "\x4b\x1c\x07\x00"
+    ; "\x05\xc0\x01\x05\x00\x00\x00\x00\xa0\xff\xaf\x13"
+    ]
+
+(* A distance code of one code of length 1: an 'a', a length, then the unused
+   distance code. It gave "aaaa". zlib says "invalid distance code". *)
+
+let incomplete_distance_code () =
+  Alcotest.test_case "incomplete distance code" `Quick @@ fun () ->
+  let src =
+    bigstring_of_string
+      "\x0d\xc0\x01\x01\x00\x00\x00\x80\x90\xad\xfe\x9f\x28\x0e" in
+  Alcotest.(check check_decode)
+    "incomplete distance code" (Error `Invalid_distance_code)
+    (Inf.Ns.inflate src dst)
+
+(* The valid inputs next to the ones above: the length code 285, and the codes
+   of length 1 read with their used code. *)
+
+let last_and_incomplete_codes () =
+  Alcotest.test_case "last and incomplete codes" `Quick @@ fun () ->
+  List.iter
+    (fun (input, expected) ->
+      let src = bigstring_of_string input in
+      let res = Inf.Ns.inflate src dst in
+      Alcotest.(check check_decode)
+        "last and incomplete codes"
+        (Ok (De.bigstring_length src, String.length expected))
+        res
+      ; Alcotest.(check string)
+          "output" expected
+          (Bstr.sub_string dst ~off:0 ~len:(check_decode_o res)))
+    [
+      "\x4b\x1c\x05\x00", String.make 259 'a'
+    ; "\x05\xc0\x01\x05\x00\x00\x00\x00\xa0\xff\xaf\x03", ""
+    ; "\x0d\xc0\x01\x01\x00\x00\x00\x80\x90\xad\xfe\x9f\x28\x16", "aaaa"
+    ]
+
 let fixed () =
   Alcotest.test_case "fixed" `Quick @@ fun () ->
   let src = bigstring_of_string "\x03\x00" in
@@ -1232,6 +1284,7 @@ let tests =
       ; too_many_length_or_distance_symbols (); invalid_distance_code ()
       ; invalid_distance_too_far_back (); invalid_flat_not_enough_output ()
       ; invalid_literal_not_enough_output (); invalid_copy_not_enough_output ()
+      ; invalid_literal_length_code (); incomplete_distance_code ()
       ] )
   ; ( "ns_valids"
     , [
@@ -1239,7 +1292,7 @@ let tests =
       ; window_end (); huffman_length_extra (); dynamic_and_fixed ()
       ; fixed_and_dynamic (); dynamic_and_dynamic (); flat_of_string ()
       ; flat_block (); flat (); max_flat (); fixed_and_flat ()
-      ; flat_and_fixed ()
+      ; flat_and_fixed (); last_and_incomplete_codes ()
       ] )
   ; ( "ns_fuzz"
     , [
