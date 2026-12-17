@@ -834,7 +834,11 @@ module Inf = struct
 
   let checksum d = WInf.checksum d.w
 
+  (* After the end of input, [i_rem d] is negative. *)
   let rec flat d =
+    if i_rem d < 0 then err_unexpected_end_of_input d else flat_data d
+
+  and flat_data d =
     let len = min (min (i_rem d) d.l) (bigstring_length d.o - d.o_pos) in
     WInf.blit d.w d.i d.i_pos d.o d.o_pos len
 

@@ -1107,6 +1107,21 @@ let flat_and_fixed () =
   let res1 = unroll_inflate o decoder in
   Alcotest.(check string) "deadbeefaaaa" "\xde\xad\xbe\xefaaaa" res1
 
+(* A stored block of 5 bytes cut after 2, then the end of input. *)
+
+let flat_end_of_input () =
+  Alcotest.test_case "stored block, end of input" `Quick @@ fun () ->
+  let input = "\x01\x05\x00\xfa\xffab" in
+  let o = bigstring_create io_buffer_size in
+  let w = make_window ~bits:15 in
+  let decoder = Inf.decoder `Manual ~o ~w in
+  let i = Bstr.of_string input in
+  Inf.src decoder i 0 (String.length input)
+  ; Alcotest.(check decode) "await" (Inf.decode decoder) `Await
+  ; Inf.src decoder i 0 0
+  ; Alcotest.(check decode)
+      "end of input" (Inf.decode decoder) (`Malformed "Unexpected end of input")
+
 let load_file ln path =
   let ic = open_in_bin path in
   let rs = Bytes.create ln in
@@ -2127,7 +2142,7 @@ let () =
          ; window_end (); huffman_length_extra (); dynamic_and_fixed ()
          ; fixed_and_dynamic (); dynamic_and_dynamic (); flat_of_string ()
          ; flat_block (); flat (); max_flat (); fixed_and_flat ()
-         ; flat_and_fixed ()
+         ; flat_and_fixed (); flat_end_of_input ()
          ] )
      ; ( "fuzz"
        , [
