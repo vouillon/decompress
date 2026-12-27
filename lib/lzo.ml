@@ -192,7 +192,13 @@ let transmit v len =
   ; Ok ()
 
 let copy v ~off ~len =
-  blit v.o (v.o_pos - off) v.o v.o_pos len
+  (* [blit] goes 4 bytes at a time: when the copy overlaps what it copies from
+     closer than that, it would read bytes that are not written yet. *)
+  if off >= 4 then blit v.o (v.o_pos - off) v.o v.o_pos len
+  else
+    for i = v.o_pos to v.o_pos + len - 1 do
+      set_int8 v.o i (get_int8 v.o (i - off))
+    done
   ; v.o_pos <- v.o_pos + len
   ; Ok ()
 

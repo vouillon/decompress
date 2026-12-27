@@ -595,6 +595,29 @@ let test_lzo_15 () =
               (uncompress
                  ("\x00" ^ String.make 16844305 '\x00' ^ "\x01\x11\x00\x00"))
 
+(* A copy of 10 bytes from 1, 2, 3 or 4 bytes before its end. *)
+let test_overlap () =
+  Alcotest.test_case "overlap" `Quick @@ fun () ->
+  let check off expected =
+    let input =
+      Fmt.str "\x15abcd\x28%c\x00\x11\x00\x00" (Char.chr ((off - 1) lsl 2))
+    in
+    let input = Bstr.string ~off:0 ~len:(String.length input) input in
+    let name = Fmt.str "offset %d" off in
+    match Lzo.uncompress input (Bstr.create 32) with
+    | Ok res ->
+      Alcotest.(check string)
+        name expected
+        (Bstr.sub_string res ~off:0 ~len:(Bstr.length res))
+      ; Alcotest.(check bool)
+          name true
+          (Lzo.uncompress_with_buffer input = Ok expected)
+    | Error err -> Alcotest.failf "%s: %a" name Lzo.pp_error err in
+  check 1 "abcddddddddddd"
+  ; check 2 "abcdcdcdcdcdcd"
+  ; check 3 "abcdbcdbcdbcdb"
+  ; check 4 "abcdabcdabcdab"
+
 let test_minilzo () =
   Alcotest.test_case "minilzo" `Quick @@ fun () -> Minilzo.minilzo ()
 
@@ -607,5 +630,6 @@ let () =
         ; test_lzo_4 (); test_lzo_5 (); test_lzo_6 (); test_lzo_7 ()
         ; test_lzo_8 (); test_lzo_9 (); test_lzo_10 (); test_lzo_11 ()
         ; test_lzo_12 (); test_lzo_13 (); test_lzo_14 (); test_lzo_15 ()
+        ; test_overlap ()
         ] ); "minilzo", [test_minilzo ()]
     ]
