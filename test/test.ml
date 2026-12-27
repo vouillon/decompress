@@ -2127,6 +2127,36 @@ let small_queue () =
   let _str = De.Higher.to_string ~w ~q ~refill i in
   Alcotest.(check pass) "compressed" () ()
 
+let test_gzip_with_name_and_small_output () =
+  Alcotest.test_case "name and comment, small output" `Quick @@ fun () ->
+  let input = "hello, hello, hello" in
+  let filename = String.make 20 'n' and comment = String.make 11 'c' in
+  let i = De.bigstring_create De.io_buffer_size in
+  let w = De.Lz77.make_window ~bits:15 in
+  let q = De.Queue.create 4096 in
+  let encode size =
+    let o = De.bigstring_create size in
+    let buf = Buffer.create 128 in
+    let pos = ref 0 in
+    let refill i =
+      let len = String.length input - !pos in
+      (* Asked again and again for input, the encoder would not end. *)
+      if !pos > String.length input then Alcotest.fail "input asked for again"
+      ; Bstr.blit_from_string input ~src_off:!pos i ~dst_off:0 ~len
+      ; pos := if len = 0 then !pos + 1 else !pos + len
+      ; len in
+    let flush o len = Buffer.add_string buf (Bstr.sub_string o ~off:0 ~len) in
+    let cfg = Gz.Higher.configuration Gz.Unix (fun () -> 0l) in
+    Gz.Higher.compress ~level:4 ~filename ~comment ~w ~q ~refill ~flush () cfg i
+      o
+    ; Buffer.contents buf in
+  let expected = encode De.io_buffer_size in
+  for size = 10 to 60 do
+    Alcotest.(check string)
+      (Fmt.str "output of %d bytes" size)
+      expected (encode size)
+  done
+
 let () =
   Alcotest.run "z"
     ([
@@ -2194,7 +2224,7 @@ let () =
          ; test_corpus_with_gzip "progc"; test_corpus_with_gzip "progl"
          ; test_corpus_with_gzip "progp"; test_corpus_with_gzip "trans"
          ; test_with_camlzip (); test_gzip_hcrc (); test_invalid_hcrc ()
-         ; test_gzip_extra ()
+         ; test_gzip_extra (); test_gzip_with_name_and_small_output ()
          ] )
      ; ( "gzip with os"
        , [

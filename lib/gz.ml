@@ -740,8 +740,8 @@ module Def = struct
           if o_rem {e with o_pos= e.o_pos + len} > 0 then (
             unsafe_set_uint8 e.o (e.o_pos + len) 0
             ; kfinal {e with o_pos= e.o_pos + len + 1})
-          else refill k {e with o_pos= e.o_pos + len}
-        else refill k {e with o_pos= e.o_pos + len} in
+          else flush k {e with o_pos= e.o_pos + len}
+        else flush k {e with o_pos= e.o_pos + len} in
     k e
 
   let option_iter f = function Some x -> f x | None -> ()
