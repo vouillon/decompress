@@ -2127,6 +2127,42 @@ let small_queue () =
   let _str = De.Higher.to_string ~w ~q ~refill i in
   Alcotest.(check pass) "compressed" () ()
 
+let invalid_zlib_header () =
+  Alcotest.test_case "invalid headers" `Quick @@ fun () ->
+  let o = De.bigstring_create De.io_buffer_size in
+  let decode str =
+    let allocate bits = De.make_window ~bits in
+    let rec go decoder =
+      match Zl.Inf.decode decoder with
+      | `Await _ -> assert false
+      | `Flush decoder -> go (Zl.Inf.flush decoder)
+      | `End _ -> Ok ()
+      | `Malformed err -> Error err in
+    go (Zl.Inf.decoder (`String str) ~o ~allocate) in
+  let decode_ns str =
+    match Zl.Inf.Ns.inflate (Bstr.of_string str) o with
+    | Ok _ -> Ok ()
+    | Error err -> Error (Fmt.str "%a" Zl.Inf.Ns.pp_error err) in
+  let res = Alcotest.(result unit string) in
+  (* An empty block and its checksum. *)
+  let empty = "\x03\x00\x00\x00\x00\x01" in
+  Alcotest.(check res) "valid" (Ok ()) (decode ("\x78\x9c" ^ empty))
+  ; Alcotest.(check res) "valid, Ns" (Ok ()) (decode_ns ("\x78\x9c" ^ empty))
+  ; List.iter
+      (fun (name, header) ->
+        Alcotest.(check res)
+          name (Error "Invalid Zlib header")
+          (decode (header ^ empty))
+        ; Alcotest.(check res)
+            (name ^ ", Ns") (Error "Invalid header")
+            (decode_ns (header ^ empty)))
+      [
+        "header's checksum", "\xa5\xda"; "window of 65536 bytes", "\x88\x1c"
+      ; "preset dictionary", "\x78\xbb"
+      ]
+  ; Alcotest.(check res)
+      "short, Ns" (Error "Unexpected end of input") (decode_ns "\x78\x9c\x03")
+
 let () =
   Alcotest.run "z"
     ([
@@ -2180,6 +2216,7 @@ let () =
          ; test_corpus_with_zlib "pic"; test_corpus_with_zlib "progc"
          ; test_corpus_with_zlib "progl"; test_corpus_with_zlib "progp"
          ; test_corpus_with_zlib "trans"; test_multiple_flush_zlib ()
+         ; invalid_zlib_header ()
          ] )
      ; ( "gzip"
        , [

@@ -253,12 +253,16 @@ module Inf = struct
       let flg = cmf lsr 8 in
       let fdict = (flg lsr 5) land 0b1 in
       let flevel = (flg lsr 6) land 0b11 in
-      let window = d.allocate (cinfo + 8) in
-      let state = De.Inf.decoder `Manual ~o ~w:window in
-      let dd = Dd {state; window; o} in
-      if (((cmf land 0xff) lsl 8) + (cmf lsr 8)) mod 31 != 0 || cm != _deflated
+      if
+        (((cmf land 0xff) lsl 8) + (cmf lsr 8)) mod 31 != 0
+        || cm != _deflated
+        || cinfo > 7
+        || fdict != 0 (* preset dictionaries are not supported *)
       then err_invalid_header d
-      else (
+      else
+        let window = d.allocate (cinfo + 8) in
+        let state = De.Inf.decoder `Manual ~o ~w:window in
+        let dd = Dd {state; window; o} in
         if i_rem d > 0 then De.Inf.src state d.i d.i_pos (i_rem d)
         ; decode
             {
@@ -271,7 +275,7 @@ module Inf = struct
             ; fdict= fdict == 1
             ; flevel
             ; cinfo
-            }) in
+            } in
     if i_rem d >= 2 then (
       unsafe_set_uint16 d.t 0 (unsafe_get_uint16 d.i d.i_pos)
       ; k {d with i_pos= d.i_pos + 2})
@@ -391,16 +395,20 @@ module Inf = struct
     let header src =
       let cmf = unsafe_get_uint16_le src 0 in
       let cm = cmf land 0b1111 in
-      let _cinfo = (cmf lsr 4) land 0b1111 in
+      let cinfo = (cmf lsr 4) land 0b1111 in
       let flg = cmf lsr 8 in
-      let _fdict = (flg lsr 5) land 0b1 in
+      let fdict = (flg lsr 5) land 0b1 in
       let _flevel = (flg lsr 6) land 0b11 in
-      (((cmf land 0xff) lsl 8) + (cmf lsr 8)) mod 31 != 0 || cm != _deflated
+      (((cmf land 0xff) lsl 8) + (cmf lsr 8)) mod 31 != 0
+      || cm != _deflated
+      || cinfo > 7
+      || fdict != 0
 
     let inflate src dst =
       let src_len = bigstring_length src in
       if src_len < 2 then Error `Unexpected_end_of_input
       else if header src then Error `Invalid_header
+      else if src_len < 6 then Error `Unexpected_end_of_input
       else
         let sub_src = bigstring_sub src 2 (bigstring_length src - 6) in
         let res = De.Inf.Ns.inflate sub_src dst in
