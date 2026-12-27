@@ -1692,6 +1692,19 @@ let test_empty_gzip () =
       0
   | `Malformed err -> Alcotest.failf "Malformed GZip: %s" err
 
+let test_invalid_gzip_header () =
+  Alcotest.test_case "invalid method and flags" `Quick @@ fun () ->
+  let check name cm flg =
+    let input =
+      Fmt.str "\x1f\x8b%c%c\x82\xe5\x53\x5e\x00\x03\x03\x00%s" (Char.chr cm)
+        (Char.chr flg) (String.make 8 '\000') in
+    let o = bigstring_create io_buffer_size in
+    match Gz.Inf.decode (Gz.Inf.decoder (`String input) ~o) with
+    | `Malformed err -> Alcotest.(check string) name "Invalid GZip header" err
+    | _ -> Alcotest.failf "%s: accepted" name in
+  check "method 7" 7 0
+  ; List.iter (fun flg -> check (Fmt.str "flag %#x" flg) 8 flg) [32; 64; 128]
+
 let test_empty_gzip_with_name () =
   Alcotest.test_case "empty GZip with name" `Quick @@ fun () ->
   let input =
@@ -2194,7 +2207,7 @@ let () =
          ; test_corpus_with_gzip "progc"; test_corpus_with_gzip "progl"
          ; test_corpus_with_gzip "progp"; test_corpus_with_gzip "trans"
          ; test_with_camlzip (); test_gzip_hcrc (); test_invalid_hcrc ()
-         ; test_gzip_extra ()
+         ; test_gzip_extra (); test_invalid_gzip_header ()
          ] )
      ; ( "gzip with os"
        , [

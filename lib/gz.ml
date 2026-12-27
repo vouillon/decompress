@@ -480,7 +480,9 @@ module Inf = struct
         let xfl = unsafe_get_uint8 d.i (d.i_pos + 8) in
         let os = unsafe_get_uint8 d.i (d.i_pos + 9) in
 
-        if flg land 4 != 0 then
+        (* 8 is deflate; the last three flags are reserved, and must be 0. *)
+        if cm != 8 || flg land 0xe0 != 0 then err_invalid_header d
+        else if flg land 4 != 0 then
           fextra
             (fpayload (fhcrc kfinal))
             {d with cm; flg; mtime; xfl; os; i_pos= d.i_pos + 10}
