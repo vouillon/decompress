@@ -3407,16 +3407,14 @@ module Def = struct
       ; put_unaligned_le16 os len
       ; put_unaligned_le16 os (lnot len)
       ; memcpy os.i ~src_off:os.i_pos os.o ~dst_off:os.o_pos ~len
+      ; os.i_pos <- os.i_pos + len
       ; os.o_pos <- os.o_pos + len
 
-    let rec write_uncompressed_blocks os block_length is_final_block =
-      match os.i_len - os.i_pos with
-      | 0 -> ()
-      | _ ->
-        let len = min block_length 65535 in
-        write_uncompressed_block os len
-          (is_final_block && os.i_pos + len == os.i_len)
-        ; write_uncompressed_blocks os block_length is_final_block
+    let rec write_uncompressed_blocks os length is_final_block =
+      let len = min length 65535 in
+      let rem = length - len in
+      write_uncompressed_block os len (is_final_block && rem = 0)
+      ; if rem > 0 then write_uncompressed_blocks os rem is_final_block
 
     let flush_output os =
       while os.bits > 0 do
@@ -3430,7 +3428,7 @@ module Def = struct
 
     let compress_none _c i o =
       let os = init_output i o in
-      write_uncompressed_blocks os os.o_len true
+      write_uncompressed_blocks os os.i_len true
       ; flush_output os
 
     let compute_precode_items lens num_lens precode_freqs precode_items =

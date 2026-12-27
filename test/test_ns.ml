@@ -1221,9 +1221,26 @@ let encoder_1 () =
       "0x00" expected
       (Bstr.sub_string dst ~off:0 ~len:(check_encode res))
 
+let incompressible () =
+  Alcotest.test_case "incompressible" `Quick @@ fun () ->
+  let check level len =
+    let str = random len in
+    let dst = bigstring_create (Def.Ns.compress_bound len) in
+    let out = bigstring_create len in
+    let name = Fmt.str "level %d, %d bytes" level len in
+    match Def.Ns.deflate ~level (bigstring_of_string str) dst with
+    | Error err -> Alcotest.failf "%s: %a" name Def.Ns.pp_error err
+    | Ok written ->
+      let res = Inf.Ns.inflate (Bstr.sub dst ~off:0 ~len:written) out in
+      Alcotest.(check check_decode) name (Ok (written, len)) res
+      ; Alcotest.(check string) name str (Bstr.sub_string out ~off:0 ~len) in
+  List.iter
+    (fun level -> List.iter (check level) [100; 1000; 65535; 65536; 200000])
+    [0; 1; 2; 3; 4]
+
 let tests =
   [
-    "ns_encoder", [encoder_0 (); encoder_1 ()]
+    "ns_encoder", [encoder_0 (); encoder_1 (); incompressible ()]
   ; ( "ns_invalids"
     , [
         invalid_complement_of_length (); invalid_kind_of_block ()
