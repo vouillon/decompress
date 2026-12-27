@@ -1672,6 +1672,7 @@ module Inf = struct
             let len = code lsr 15 in
             d.hold <- d.hold lsr len
             ; d.bits <- d.bits - len
+            ; if d.bits < 0 then err_unexpected_end_of_input ()
             ; if value < 256 then (
                 if d.o_pos >= d.o_len then err_unexpected_end_of_output ()
                 ; unsafe_set_uint8 d.o d.o_pos value
@@ -1694,16 +1695,17 @@ module Inf = struct
                       let len = _extra_dbits.(d_ land 0x1f) in
                       __fill_bits d len
                       ; let extra = pop_bits d len in
-                        let d_ = _base_dist.(d_) + 1 + extra in
-                        if d_ == 0 then raise_notrace Invalid_distance_code
-                        ; if d_ > min d.o_pos (1 lsl 15) then
-                            raise_notrace Invalid_distance
-                        ; let off = d.o_pos - d_ in
-                          if l > d.o_len - d.o_pos then
-                            err_unexpected_end_of_output ()
-                          ; _blit d.o off d.o d.o_pos l
-                          ; d.o_pos <- d.o_pos + l
-                          ; inflate_loop () in
+                        if d.bits < 0 then err_unexpected_end_of_input ()
+                        ; let d_ = _base_dist.(d_) + 1 + extra in
+                          if d_ == 0 then raise_notrace Invalid_distance_code
+                          ; if d_ > min d.o_pos (1 lsl 15) then
+                              raise_notrace Invalid_distance
+                          ; let off = d.o_pos - d_ in
+                            if l > d.o_len - d.o_pos then
+                              err_unexpected_end_of_output ()
+                            ; _blit d.o off d.o d.o_pos l
+                            ; d.o_pos <- d.o_pos + l
+                            ; inflate_loop () in
         inflate_loop ()
       with
       | End -> ()

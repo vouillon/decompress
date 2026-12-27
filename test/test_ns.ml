@@ -1221,6 +1221,20 @@ let encoder_1 () =
       "0x00" expected
       (Bstr.sub_string dst ~off:0 ~len:(check_encode res))
 
+let truncated () =
+  Alcotest.test_case "truncated" `Quick @@ fun () ->
+  (* A block with the fixed codes, cut anywhere: all its bytes are needed. *)
+  let str = "\x4b\x4c\x4a\x4e\x49\x4d\x4b\xcf\x00\x00" in
+  for len = 0 to String.length str - 1 do
+    Alcotest.(check check_decode)
+      (Fmt.str "%d bytes" len) (Error `Unexpected_end_of_input)
+      (Inf.Ns.inflate (bigstring_of_string (String.sub str 0 len)) dst)
+  done
+  ; Alcotest.(check check_decode)
+      "whole"
+      (Ok (String.length str, 8))
+      (Inf.Ns.inflate (bigstring_of_string str) dst)
+
 let tests =
   [
     "ns_encoder", [encoder_0 (); encoder_1 ()]
@@ -1232,6 +1246,7 @@ let tests =
       ; too_many_length_or_distance_symbols (); invalid_distance_code ()
       ; invalid_distance_too_far_back (); invalid_flat_not_enough_output ()
       ; invalid_literal_not_enough_output (); invalid_copy_not_enough_output ()
+      ; truncated ()
       ] )
   ; ( "ns_valids"
     , [
