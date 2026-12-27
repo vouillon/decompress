@@ -4506,7 +4506,9 @@ module Lz77 = struct
 
   type window = bigstring
 
-  let make_window ~bits = bigstring_create ((1 lsl bits) * 2)
+  (* [compress] looks [_min_lookahead] (262) bytes ahead: a window of 256 bytes
+     is too small. zlib uses 9 bits instead of 8 too. *)
+  let make_window ~bits = bigstring_create ((1 lsl max 9 bits) * 2)
   let no_compression s = s.cfg = Copy
 end
 

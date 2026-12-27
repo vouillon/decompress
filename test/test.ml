@@ -2127,6 +2127,36 @@ let small_queue () =
   let _str = De.Higher.to_string ~w ~q ~refill i in
   Alcotest.(check pass) "compressed" () ()
 
+let small_window () =
+  Alcotest.test_case "small window" `Quick @@ fun () ->
+  let i = De.bigstring_create De.io_buffer_size in
+  let o = De.bigstring_create De.io_buffer_size in
+  let check bits len =
+    let input = String.make len 'a' in
+    let pos = ref 0 in
+    let refill i =
+      let n = len - !pos in
+      Bstr.blit_from_string input ~src_off:!pos i ~dst_off:0 ~len:n
+      ; pos := len
+      ; n in
+    let w = De.Lz77.make_window ~bits and q = De.Queue.create 4096 in
+    let deflated = Buffer.create len in
+    let flush o len =
+      Buffer.add_string deflated (Bstr.sub_string o ~off:0 ~len) in
+    De.Higher.compress ~w ~q ~refill ~flush i o
+    ; let deflated = Buffer.contents deflated in
+      let buf = Buffer.create len in
+      let flush o len = Buffer.add_string buf (Bstr.sub_string o ~off:0 ~len) in
+      match
+        De.Higher.of_string ~o ~w:(De.make_window ~bits:15) deflated ~flush
+      with
+      | Ok () ->
+        Alcotest.(check string)
+          (Fmt.str "%d bits, %d bytes" bits len)
+          input (Buffer.contents buf)
+      | Error (`Msg err) -> Alcotest.fail err in
+  List.iter (fun bits -> List.iter (check bits) [250; 300; 5000]) [8; 9; 15]
+
 let () =
   Alcotest.run "z"
     ([
@@ -2159,7 +2189,7 @@ let () =
           ["aaaaa"] counterintuitively. *)
        , [
            (* lz77_0 (); *) lz77_1 (); lz77_2 (); lz77_3 (); lz77_4 ()
-         ; lz77_corpus_rfc5322 (); small_queue ()
+         ; lz77_corpus_rfc5322 (); small_queue (); small_window ()
          ] )
      ; ( "calgary"
        , [
